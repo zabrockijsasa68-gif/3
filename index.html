@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TG NFT Казік</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body{margin:0;font-family:Inter,Arial;background:#070711;color:#fff}
+  header{display:flex;justify-content:space-between;padding:14px 16px;background:#0f0f18;align-items:center}
+  header button{background:linear-gradient(90deg,#ffb400,#ff007a);border:none;padding:10px 14px;border-radius:10px;color:#fff;cursor:pointer}
+  .container{padding:16px}
+  .grid{display:flex;flex-wrap:wrap;gap:12px}
+  .card{background:#111217;padding:12px;border-radius:12px;flex:1 1 170px;max-width:220px;text-align:center}
+  .case-img{width:120px;height:120px;object-fit:cover;border-radius:8px;margin:0 auto 8px}
+  .main{background:linear-gradient(90deg,#ffb400,#ff007a);border:none;padding:10px 12px;border-radius:10px;color:#fff;cursor:pointer;margin-top:8px}
+  #wheel{display:flex;overflow:hidden;width:300px;height:120px;margin:12px auto;border-radius:10px;border:2px solid #222;background:#05050a;position:relative}
+  .wheel-item{flex:0 0 100px;height:120px;display:flex;align-items:center;justify-content:center;border-right:1px solid #222;font-size:16px}
+  #pointer{position:absolute;left:50%;top:0;transform:translateX(-50%);width:0;height:0;border-left:10px solid transparent;border-right:10px solid transparent;border-bottom:16px solid #ffb400}
+  #popup{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center}
+  .popup-window{background:#111217;padding:18px;border-radius:12px;width:320px;text-align:center}
+  .invent-item{display:flex;align-items:center;gap:8px;padding:8px;background:#0d0d12;border-radius:8px;margin-bottom:8px}
+  .invent-item img{width:56px;height:56px;object-fit:cover;border-radius:8px}
+  .btn-small{background:#222;border:none;color:#fff;padding:6px 8px;border-radius:8px;cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <div>⭐ <span id="balance">0</span></div>
+  <div>
+    <button onclick="openTopUp()">➕ Поповнити</button>
+  </div>
+</header>
+<div class="container">
+  <section id="home">
+    <h2>🎁 Кейси</h2>
+    <div id="caseList" class="grid"></div>
+  </section>
+
+  <section id="casePage" style="display:none">
+    <button class="btn-small" onclick="backHome()">⬅ Назад</button>
+    <h2 id="caseTitle"></h2>
+    <img id="caseBigImg" class="case-img" src="">
+    <p>Ціна: <b id="caseCost"></b> ⭐</p>
+    <h4>Може випасти:</h4>
+    <ul id="caseDrops"></ul>
+
+    <div id="wheel">
+      <div id="wheelInner" style="display:flex;position:absolute;left:0;top:0"></div>
+      <div id="pointer"></div>
+    </div>
+
+    <button class="main" onclick="openCase()">🎲 Відкрити кейс</button>
+    <div id="result" style="margin-top:12px"></div>
+  </section>
+
+  <hr>
+  <section id="profile">
+    <h3>👤 Профіль</h3>
+    <div id="inventory"></div>
+  </section>
+</div>
+
+<!-- popup topup -->
+<div id="popup">
+  <div class="popup-window">
+    <h3>Поповнення балансу</h3>
+    <p>Введи кількість зірок:</p>
+    <input id="topupAmount" type="number" min="1" placeholder="Наприклад 10" style="padding:8px;border-radius:8px;border:none;width:70%;text-align:center">
+    <div style="margin-top:8px">
+      <button class="main" onclick="confirmTopUp()">Підтвердити</button>
+      <button class="btn-small" onclick="closeTopUp()">Скасувати</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const tg = window.Telegram.WebApp;
+tg.expand();
+
+const server = "http://127.0.0.1:8080"; // якщо bot.py локально
+let userId = tg.initDataUnsafe?.user?.id || 1;
+let currentCase = null;
+let nft_catalog = {};
+
+async function api(path, data){
+  const res = await fetch(server + path, {
+    method: data ? "POST" : "GET",
+    headers: data ? {"Content-Type":"application/json"} : undefined,
+    body: data ? JSON.stringify(data) : undefined
+  });
+  return res.json();
+}
+
+async function loadProfile(){
+  const res = await api("/api/get_profile", {user_id: userId});
+  if(!res.ok) return;
+  const p = res.profile;
+  document.getElementById("balance").textContent = p.stars;
+  renderInventory(p.items || []);
+}
+
+// 🧾 Інвентар з кнопками “Продати” і “Вивести”
+function renderInventory(items){
+  const node = document.getElementById("inventory");
+  node.innerHTML = "";
+  if(!items || items.length === 0){
+    node.innerHTML = "<p>Інвентар порожній</p>";
+    return;
+  }
+  for(const it of items){
+    const div = document.createElement("div");
+    div.className = "invent-item";
+    div.innerHTML = `
+      <img src="${it.img}" alt="">
+      <div style="flex:1;text-align:left">
+        <b>${it.name}</b><br>
+        <small>Ціна: ${it.price} ⭐</small>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button class="btn-small" onclick='sellItem("${it.id}")'>💰 Продати</button>
+        <button class="btn-small" onclick='withdrawItem("${it.id}")'>🚀 Вивести</button>
+      </div>
+    `;
+    node.appendChild(div);
+  }
+}
+
+async function sellItem(itemId){
+  if(!confirm("Продати цей предмет?")) return;
+  const res = await api("/api/sell_item", {user_id: userId, item_id: itemId});
+  if(res.ok){
+    alert("✅ Продано. Баланс оновлено.");
+    loadProfile();
+  } else {
+    alert("❌ Помилка при продажі");
+  }
+}
+
+// 🚀 Кнопка Вивести NFT
+function withdrawItem(itemId){
+  alert("⚙️ Функція виводу NFT поки що не підтримується (в розробці)");
+}
+
+function openTopUp(){ document.getElementById("popup").style.display = "flex"; }
+function closeTopUp(){ document.getElementById("popup").style.display = "none"; document.getElementById("topupAmount").value = ""; }
+
+async function confirmTopUp(){
+  const val = parseInt(document.getElementById("topupAmount").value);
+  if(!val || val <= 0){ alert("Вкажи кількість > 0"); return; }
+  await api("/api/add_stars", {user_id: userId, amount: val});
+  alert("✅ Баланс поповнено (симуляція)");
+  closeTopUp();
+  loadProfile();
+}
+
+(async function init(){
+  loadProfile();
+})();
+</script>
+</body>
+</html>
